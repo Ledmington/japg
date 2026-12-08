@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.params.ParameterizedTest;
@@ -176,7 +177,20 @@ public final class TestParser {
 									"DIGIT",
 									or(
 											t("0"), t("1"), t("2"), t("3"), t("4"), t("5"), t("6"), t("7"), t("8"),
-											t("9"))))));
+											t("9"))))),
+			Arguments.of(
+					"S=\"//\"[^\"\\n\"]*\"\\n\";", g(p("S", seq(t("//"), zero_or_more(dotExcept("\n")), t("\n"))))),
+			Arguments.of("A=[^\"a\"];", g(p("A", dotExcept("a")))),
+			Arguments.of("A=[ ^ \"a\" \"b\" ];", g(p("A", dotExcept("ab")))),
+			Arguments.of("A=[^\"a\" \"a\"];", g(p("A", dotExcept("a")))),
+			Arguments.of("A=[^\"\\\"\"];", g(p("A", dotExcept("\"")))),
+			Arguments.of("A=[^\"\\\\\"];", g(p("A", dotExcept("\\")))),
+			Arguments.of("A=[^\"\\t\" \"\\n\"];", g(p("A", dotExcept("\t\n")))),
+			Arguments.of("A=[^\"a\"]+;", g(p("A", one_or_more(dotExcept("a"))))),
+			Arguments.of("A=[^\"a\"]?;", g(p("A", zero_or_one(dotExcept("a"))))),
+			Arguments.of("A=([^\"a\"] \"b\")*;", g(p("A", zero_or_more(seq(dotExcept("a"), t("b")))))),
+			Arguments.of("A=[^\"a\"] | \"b\";", g(p("A", or(dotExcept("a"), t("b"))))),
+			Arguments.of("A=[^\"a\"] [^\"b\"];", g(p("A", seq(dotExcept("a"), dotExcept("b"))))));
 
 	private static String readFile(final String filename) {
 		final URL url = Thread.currentThread().getContextClassLoader().getResource(filename);
@@ -219,6 +233,18 @@ public final class TestParser {
 		return new OneOrMore(inner);
 	}
 
+	private static ZeroOrMore zero_or_more(final Expression exp) {
+		return new ZeroOrMore(exp);
+	}
+
+	// Every character matched by '.', except the given ones.
+	private static Or dotExcept(final String excluded) {
+		return new Or(IntStream.concat(IntStream.of('\t', '\n', '\r'), IntStream.range(32, 127))
+				.filter(x -> excluded.indexOf(x) < 0)
+				.mapToObj(x -> (Expression) t("" + (char) x))
+				.toList());
+	}
+
 	private static Stream<Arguments> invalidTestCases() {
 		return Stream.of(
 				Arguments.of("", "No tokens."),
@@ -259,7 +285,22 @@ public final class TestParser {
 				Arguments.of("a=\"a\";/*", "Unterminated block comment started at 1:7."),
 				Arguments.of("a=\"a\";/**", "Unterminated block comment started at 1:7."),
 				Arguments.of("a=/*\"*/a\";", "Unterminated string literal started at 1:9."),
-				Arguments.of("a=\"a/*\"*/;", "Unknown character '/' (U+002F) at 1:9."));
+				Arguments.of("a=\"a/*\"*/;", "Unknown character '/' (U+002F) at 1:9."),
+				Arguments.of("a=[", "Expected '^' after '[' at 1:3."),
+				Arguments.of("a=[\"a\"];", "Expected '^' after '[' at 1:3."),
+				Arguments.of("a=[^];", "Empty exclusion group at 1:3."),
+				Arguments.of("a=[^\"a\"", "Unclosed exclusion group started at 1:3."),
+				Arguments.of("a=[^", "Unclosed exclusion group started at 1:3."),
+				Arguments.of(
+						"a=[^\"ab\"];",
+						"Only single-character string literals are allowed in exclusion groups, but the one at 1:5 was not."),
+				Arguments.of(
+						"a=[^\"\"];",
+						"Only single-character string literals are allowed in exclusion groups, but the one at 1:5 was not."),
+				Arguments.of("a=[^\"\u00e8\"];", "Invalid character in exclusion group at 1:5: '\u00e8' (U+00E8)."),
+				Arguments.of(
+						"a=[^b];",
+						"Expected only string literals or right square bracket but found Word[word=b, line=1, startColumn=5] at 1:5."));
 	}
 
 	@ParameterizedTest
@@ -267,10 +308,6 @@ public final class TestParser {
 	void invalid(final String input, final String expectedMessage) {
 		final ParsingException e = assertThrows(ParsingException.class, () -> Parser.parse(input));
 		assertEquals(expectedMessage, e.getMessage());
-	}
-
-	private static ZeroOrMore zero_or_more(final Expression exp) {
-		return new ZeroOrMore(exp);
 	}
 
 	private static Stream<Arguments> correctTestCases() {

@@ -1,0 +1,6 @@
+source_file
+ └─class_declaration
+    ├─Terminal 'class'
+    ├─Terminal 'A'
+    ├─Terminal '{'
+    └─Terminal '}'

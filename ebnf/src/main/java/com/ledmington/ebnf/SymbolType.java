@@ -32,6 +32,12 @@ public enum SymbolType {
 	/** The right parenthesis symbol (U+0029). */
 	RIGHT_PARENTHESIS(')'),
 
+	/** The left square bracket symbol (U+005B). */
+	LEFT_SQUARE_BRACKET('['),
+
+	/** The right square bracket symbol (U+005D). */
+	RIGHT_SQUARE_BRACKET(']'),
+
 	/** The equal sign symbol (U+003D). */
 	EQUAL_SIGN('='),
 
@@ -52,6 +58,9 @@ public enum SymbolType {
 
 	/** The double quotes symbol (U+0022). */
 	DOUBLE_QUOTES('\"'),
+
+	/** The caret symbol (U+005E). */
+	CARET('^'),
 
 	/** The line feed symbol (U+000A). */
 	NEWLINE('\n'),
