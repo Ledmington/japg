@@ -18,11 +18,14 @@
 package com.ledmington.ebnf;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /** A parser of EBNF grammars. */
 public final class Parser {
@@ -75,6 +78,12 @@ public final class Parser {
 			} else if (ch == SymbolType.RIGHT_PARENTHESIS.getCharacter()) {
 				tokens.add(new Symbol(SymbolType.RIGHT_PARENTHESIS, it.getLine(), it.getColumn()));
 				it.move();
+			} else if (ch == SymbolType.LEFT_SQUARE_BRACKET.getCharacter()) {
+				tokens.add(new Symbol(SymbolType.LEFT_SQUARE_BRACKET, it.getLine(), it.getColumn()));
+				it.move();
+			} else if (ch == SymbolType.RIGHT_SQUARE_BRACKET.getCharacter()) {
+				tokens.add(new Symbol(SymbolType.RIGHT_SQUARE_BRACKET, it.getLine(), it.getColumn()));
+				it.move();
 			} else if (ch == SymbolType.PLUS.getCharacter()) {
 				tokens.add(new Symbol(SymbolType.PLUS, it.getLine(), it.getColumn()));
 				it.move();
@@ -86,6 +95,9 @@ public final class Parser {
 				it.move();
 			} else if (ch == SymbolType.ASTERISK.getCharacter()) {
 				tokens.add(new Symbol(SymbolType.ASTERISK, it.getLine(), it.getColumn()));
+				it.move();
+			} else if (ch == SymbolType.CARET.getCharacter()) {
+				tokens.add(new Symbol(SymbolType.CARET, it.getLine(), it.getColumn()));
 				it.move();
 			} else if (ch == SymbolType.DOUBLE_QUOTES.getCharacter()) {
 				tokens.add(readStringLiteral(it));
@@ -180,6 +192,7 @@ public final class Parser {
 		final List<Object> v = new ArrayList<>(tokens);
 
 		// Hard-coded passes
+		convertExclusionGroupsToAlternations(v);
 		convertStringLiteralsToTerminals(v);
 		convertWordsToNonTerminals(v);
 		convertDotsToAlternations(v);
@@ -304,6 +317,11 @@ public final class Parser {
 		}
 	}
 
+	private static Stream<Character> allCharacters() {
+		return IntStream.concat(IntStream.of('\t', '\n', '\r'), IntStream.range(32, 127))
+				.mapToObj(x -> (char) x);
+	}
+
 	private static void convertDotsToAlternations(final List<Object> v) {
 		for (int i = 0; i < v.size(); i++) {
 			if (v.get(i) instanceof final Symbol dot && dot.type() == SymbolType.DOT) {
@@ -311,9 +329,72 @@ public final class Parser {
 				// matched by the dot gets the position of the dot itself.
 				v.set(
 						i,
-						new Or(IntStream.concat(IntStream.of('\t', '\n', '\r'), IntStream.range(32, 127))
-								.mapToObj(x -> (Expression) new Terminal(
+						new Or(allCharacters()
+								.map(x -> (Expression) new Terminal(
 										"" + (char) x, false, dot.getLine(), dot.getStartColumn(), dot.getEndColumn()))
+								.toList()));
+			}
+		}
+	}
+
+	@SuppressWarnings("PMD.AvoidLiteralsInIfCondition")
+	private static void convertExclusionGroupsToAlternations(final List<Object> v) {
+		for (int i = 0; i < v.size(); i++) {
+			if (v.get(i) instanceof final Symbol lsb && lsb.type() == SymbolType.LEFT_SQUARE_BRACKET) {
+				if (i + 1 >= v.size() || !isSymbol(v.get(i + 1), SymbolType.CARET)) {
+					throw new ParsingException(
+							String.format("Expected '^' after '[' at %d:%d.", lsb.getLine(), lsb.getStartColumn()));
+				}
+
+				// collect all character literals until we find the next right square bracket
+				final Set<Character> literalsToBeExcluded = new HashSet<>();
+				int j = i + 2;
+				for (; j < v.size(); j++) {
+					if (!(v.get(j) instanceof final Token t)) {
+						throw new ParsingException(String.format(
+								"Unexpected %s inside the exclusion group started at %d:%d.",
+								v.get(j), lsb.getLine(), lsb.getStartColumn()));
+					}
+					if (t instanceof final StringLiteral lit) {
+						if (lit.literal().length() != 1) {
+							throw new ParsingException(String.format(
+									"Only single-character string literals are allowed in exclusion groups, but the one at %d:%d was not.",
+									lit.getLine(), lit.getStartColumn()));
+						}
+						final char ch = lit.literal().charAt(0);
+						if (ch != '\t' && ch != '\n' && ch != '\r' && (ch < 32 || ch >= 127)) {
+							throw new ParsingException(String.format(
+									"Invalid character in exclusion group at %d:%d: '%c' (U+%04X).",
+									lit.getLine(), lit.getStartColumn(), ch, (int) ch));
+						}
+						literalsToBeExcluded.add(ch);
+					} else if (isSymbol(t, SymbolType.RIGHT_SQUARE_BRACKET)) {
+						break;
+					} else {
+						throw new ParsingException(String.format(
+								"Expected only string literals or right square bracket but found %s at %d:%d.",
+								v.get(j), t.getLine(), t.getStartColumn()));
+					}
+				}
+
+				if (j >= v.size()) {
+					throw new ParsingException(String.format(
+							"Unclosed exclusion group started at %d:%d.", lsb.getLine(), lsb.getStartColumn()));
+				}
+
+				if (literalsToBeExcluded.isEmpty()) {
+					throw new ParsingException(
+							String.format("Empty exclusion group at %d:%d.", lsb.getLine(), lsb.getStartColumn()));
+				}
+
+				v.subList(i, j + 1).clear();
+
+				v.add(
+						i,
+						new Or(allCharacters()
+								.filter(x -> !literalsToBeExcluded.contains(x))
+								.map(x -> (Expression) new Terminal(
+										"" + (char) x, false, lsb.getLine(), lsb.getStartColumn(), lsb.getEndColumn()))
 								.toList()));
 			}
 		}
