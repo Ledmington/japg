@@ -92,7 +92,8 @@ public final class Generator {
 					.append("import java.nio.file.Files;\n")
 					.append("import java.nio.file.Path;\n");
 		}
-		sb.append("import java.nio.ByteBuffer;\n")
+		sb.append("import java.io.Serial;\n")
+				.append("import java.nio.ByteBuffer;\n")
 				.append("import java.nio.ByteOrder;\n")
 				.append("import java.util.ArrayList;\n")
 				.append("import java.util.Base64;\n")
@@ -121,6 +122,7 @@ public final class Generator {
 		}
 		sb.append("public static final class ParsingException extends RuntimeException {\n")
 				.indent()
+				.append("@Serial\n")
 				.append("private static final long serialVersionUID = 6727988300051751418L;\n")
 				.append("private final int line;\n")
 				.append("private final int column;\n")
